@@ -1,0 +1,106 @@
+// Prisma schema for concrete delivery system
+// Edit the DATABASE_URL in .env after this step
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Customer {
+  customer_id Int      @id @default(autoincrement())
+  name        String
+  phone       String
+  @@index([phone])
+  address     String
+  latitude    Float
+  longitude   Float
+  deliveries  Delivery[]
+}
+
+
+model Delivery {
+  delivery_id     Int      @id @default(autoincrement())
+  customer       Customer @relation(fields: [customer_id], references: [customer_id])
+  customer_id    Int
+  // Snapshot customer info for auditable deliveries
+  customer_name   String?
+  customer_phone  String?
+  volume_m3      Float
+  chosen_route_id Int?
+  // Full trajectory of the chosen route (GeoJSON or array of coords)
+  route_trajectory Json?
+  // Direct link to Google Maps directions for this delivery's chosen route
+  route_link     String?
+  // Estimated minutes per cubic meter used for loading/unloading
+  minutes_per_m3 Int?
+  // Calculated total load/unload minutes (volume * minutes_per_m3)
+  load_minutes   Int?
+  // Final price = cost * volume_m3 (stored for quick access / audit)
+  final_price    Decimal?
+  cost           Decimal
+  status         String
+  created_at     DateTime @default(now())
+  delivered_at   DateTime?
+  scheduled_at   DateTime?
+  @@index([scheduled_at])
+  @@index([status])
+  departure_time DateTime?
+  estimated_delivery_time DateTime?
+  estimated_return_time DateTime?
+  batching_time_min Int?
+  filling_time_min Int?
+  routes         Route[]
+  driver         Driver?  @relation("DriverToDelivery", fields: [assigned_driver_id], references: [driver_id])
+  assigned_driver_id Int?
+  trucks         Truck[]
+  pricing_details Json?
+}
+
+model Truck {
+  truck_id     Int       @id @default(autoincrement())
+  plateNumber  String    @unique
+  capacity_m3  Float
+  status       String    // e.g. 'available', 'in_delivery', etc.
+  retired      Boolean   @default(false)
+  driver_id    Int?
+  driver       Driver?   @relation(fields: [driver_id], references: [driver_id])
+  deliveries   Delivery[]
+  created_at   DateTime  @default(now())
+}
+
+model Route {
+  route_id     Int      @id @default(autoincrement())
+  delivery     Delivery @relation(fields: [delivery_id], references: [delivery_id])
+  delivery_id  Int
+  distance_km  Float
+  duration_min Int
+  road_quality String
+  description  String
+  // Store the full trajectory as JSON (array of [lng,lat] coordinates or GeoJSON)
+  trajectory   Json?
+}
+
+
+model Driver {
+  driver_id            Int       @id @default(autoincrement())
+  name                 String
+  phone                String
+  assigned_delivery_id Int?
+  deliveries           Delivery[] @relation("DriverToDelivery")
+  trucks               Truck[]
+}
+
+
+model CostParameter {
+  id           Int      @id @default(autoincrement())
+  type         String   // e.g. 'fuel', 'repair', 'concrete', etc.
+  value        Float
+  currency     String?  // e.g. 'DA', 'USD' (optional)
+  effective_at DateTime @default(now()) // When this value became effective
+  modified_by  String?  // Username or user id (optional, for audit)
+  note         String?  // Optional description or reason for change
+}
